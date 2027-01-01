@@ -816,8 +816,9 @@ class ExpResult:
     def save_tape(self, filename: str = "tape.json"):
         if os.path.exists(self.exp_dir / filename):
             raise FileExistsError(f"{filename} already exists in {self.exp_dir}")
+        tape_json = json.dumps(self.tape, indent=4, ensure_ascii=False, cls=DataclassJSONEncoder)
         with open(self.exp_dir / filename, "w") as f:
-            json.dump(self.tape, f, indent=4, ensure_ascii=False)
+            f.write(tape_json)
 
     def get_screenshot(self, step: int, som=False) -> Image:
         key = (step, som)
@@ -965,6 +966,10 @@ class DataclassJSONEncoder(json.JSONEncoder):
     def default(self, obj):
         if is_dataclass(obj):
             return asdict(obj)
+        if isinstance(obj, Path):
+            return str(obj)
+        if isinstance(obj, np.bool_):
+            return bool(obj)
         if isinstance(obj, np.integer):
             return int(obj)
         if isinstance(obj, np.floating):
