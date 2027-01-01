@@ -370,7 +370,8 @@ class BudgetLimitCallback(AbstractCallback):
             raise ValueError(f"warn_at_pct must be in (0, 1), got {warn_at_pct}.")
 
         self._max_tokens = max_tokens
-        self._warn_threshold = int(max_tokens * warn_at_pct)
+        self._warn_at_pct = warn_at_pct
+        self._warn_threshold = max_tokens * warn_at_pct
         self._cumulative_tokens: int = 0
         self._warned: bool = False
 
@@ -390,11 +391,15 @@ class BudgetLimitCallback(AbstractCallback):
             return  # episode already ending; no need to enforce budget.
 
         # Warn once when approaching the limit.
-        if not self._warned and self._cumulative_tokens >= self._warn_threshold:
+        if (
+            not self._warned
+            and self._cumulative_tokens > 0
+            and (self._cumulative_tokens / self._max_tokens) >= self._warn_at_pct
+        ):
             logger.warning(
                 "BudgetLimitCallback: token usage %s has reached %d%% of budget %s.",
                 f"{self._cumulative_tokens:,}",
-                int(self._warn_threshold / self._max_tokens * 100),
+                int(self._cumulative_tokens * 100 / self._max_tokens),
                 f"{self._max_tokens:,}",
             )
             self._warned = True
