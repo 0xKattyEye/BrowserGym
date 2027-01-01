@@ -989,10 +989,12 @@ def _get_env_name(task_name: str):
         import browsergym.miniwob
     elif task_name.startswith("workarena"):
         import browsergym.workarena
+    elif task_name.startswith("webarena_verified"):
+        import browsergym.webarena_verified
+    elif task_name.startswith("webarenalite"):
+        import browsergym.webarenalite
     elif task_name.startswith("webarena"):
         import browsergym.webarena
-        import browsergym.webarenalite
-        import browsergym.webarena_verified
     elif task_name.startswith("visualwebarena"):
         import browsergym.visualwebarena
     elif task_name.startswith("assistantbench"):
