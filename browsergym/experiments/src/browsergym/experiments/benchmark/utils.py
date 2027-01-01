@@ -3,6 +3,7 @@ import json
 import logging
 import multiprocessing as mp
 import os
+from queue import Empty
 import traceback
 import typing
 from typing import Literal
@@ -304,15 +305,16 @@ def run_massage(outcome_queue: mp.Queue, task_id: str):
     import gymnasium as gym
 
     gym_id = f"browsergym/{task_id}"
-    env = gym.make(gym_id)
+    env = None
     no_action = "noop()"
-    # check if action space exists and is compatible with "noop()"
-    try:
-        env.unwrapped.action_mapping(no_action)
-    except:
-        no_action = ""  # fallback plan
     # run massage
     try:
+        env = gym.make(gym_id)
+        # check if action space exists and is compatible with "noop()"
+        try:
+            env.unwrapped.action_mapping(no_action)
+        except Exception:
+            no_action = ""  # fallback plan
         env.reset()  # task setup
         env.step(no_action)  # task validation
         env.step(no_action)  # task validation again
@@ -320,7 +322,12 @@ def run_massage(outcome_queue: mp.Queue, task_id: str):
     except Exception as e:
         outcome = "exception", traceback.format_exception(e)
     finally:
-        env.close()
+        if env is not None:
+            try:
+                env.close()
+            except Exception as e:
+                if outcome[0] == "success":
+                    outcome = "exception", traceback.format_exception(e)
         outcome_queue.put(outcome)
 
 
@@ -336,21 +343,31 @@ def massage_task_within_subprocess(
     """
 
     queue = mp.Queue()
-    process = mp.Process(target=run_massage, args=(queue, task_id))
-    process.start()
-    process.join(timeout=timeout)
+    try:
+        process = mp.Process(target=run_massage, args=(queue, task_id))
+        process.start()
+        process.join(timeout=timeout)
 
-    if process.is_alive():
-        # if the process is still alive after the timeout
-        outcome = "timeout", f"Timeout {timeout} seconds exceeded"
-        process.kill()
-        process.join(timeout=kill_timeout)
         if process.is_alive():
-            # if the process is still alive after the kill
-            logger.warning(
-                f"Massage sub-process still alive {kill_timeout} seconds after kill(), you might have a zombie process now."
-            )
-    else:
-        outcome = queue.get_nowait()
+            # if the process is still alive after the timeout
+            outcome = "timeout", f"Timeout {timeout} seconds exceeded"
+            process.kill()
+            process.join(timeout=kill_timeout)
+            if process.is_alive():
+                # if the process is still alive after the kill
+                logger.warning(
+                    f"Massage sub-process still alive {kill_timeout} seconds after kill(), you might have a zombie process now."
+                )
+        else:
+            try:
+                outcome = queue.get_nowait()
+            except Empty:
+                outcome = (
+                    "exception",
+                    f"Massage subprocess exited with code {process.exitcode} without reporting an outcome.",
+                )
+    finally:
+        queue.close()
+        queue.join_thread()
 
     return outcome
