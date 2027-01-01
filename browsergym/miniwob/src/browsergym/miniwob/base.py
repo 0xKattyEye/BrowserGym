@@ -46,14 +46,14 @@ class AbstractMiniwobTask(AbstractBrowserTask):
 
         # if not provided, try to get Miniwob URL from environment variable
         if base_url is None:
-            if "MINIWOB_URL" in os.environ:
-                base_url = os.environ["MINIWOB_URL"]
-            else:
-                raise ValueError(
-                    f"Please provide a Miniwob base URL (or setup one using the environment variable MINIWOB_URL)."
-                )
+            base_url = os.environ.get("MINIWOB_URL")
 
-        self.url = base_url + self.subdomain + ".html"
+        if not isinstance(base_url, str) or not base_url.strip():
+            raise ValueError(
+                "Please provide a Miniwob base URL (or setup one using the environment variable MINIWOB_URL)."
+            )
+
+        self.url = f"{base_url.strip().rstrip('/')}/{self.subdomain}.html"
         self.episode_max_time = episode_max_time
         self.remove_human_display = remove_human_display
 
