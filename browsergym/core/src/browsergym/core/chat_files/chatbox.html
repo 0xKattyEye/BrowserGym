@@ -113,16 +113,32 @@
             background-color: #e0e0e0;
         }
 
+        .infeasible-message {
+            background-color: #f8d7da;
+        }
+
         .info-message {
             background-color: #f0f0f0;
             color: #707070;
             font-size: 13px;
         }
 
+        .message-timestamp {
+            font-size: 11px;
+            color: #707070;
+            margin: 0px 6px;
+        }
+
         .assistant-image {
             margin: 0px;
             padding: 10px;
             width: 40px;
+        }
+
+        .user-image {
+            margin: 0px;
+            padding: 10px;
+            max-width: 90%;
         }
     </style>
 </head>
@@ -160,7 +176,16 @@
                 .replace(/'/g, "&#039;");
         }
 
-        function addChatMessage(role, msg) {
+        function appendTimestamp(container, timeString) {
+            if (timeString) {
+                const ts = document.createElement('span');
+                ts.className = 'message-timestamp';
+                ts.textContent = timeString;
+                container.appendChild(ts);
+            }
+        }
+
+        function addChatMessage(role, timeString, msg) {
             const chatBody = document.getElementById('chatBody');
             const chatDebug = document.getElementById('chatDebug');
             const msgContainer = document.createElement('div');
@@ -174,17 +199,34 @@
             assistant_img.alt = 'Assistant';
             assistant_img.className = 'assistant-image';
 
-
             switch (role) {
                 case "user":
                     text.className = 'user-message';
                     msgContainer.appendChild(text);
+                    appendTimestamp(msgContainer, timeString);
+                    chatBody.appendChild(msgContainer);
+                    break;
+                case "user_image":
+                    const user_img = document.createElement('img');
+                    user_img.src = msg;
+                    user_img.alt = 'User image';
+                    user_img.className = 'user-image';
+                    msgContainer.appendChild(user_img);
+                    appendTimestamp(msgContainer, timeString);
                     chatBody.appendChild(msgContainer);
                     break;
                 case "assistant":
                     text.className = 'assistant-message';
                     msgContainer.appendChild(assistant_img); // Add the image to the message container
                     msgContainer.appendChild(text);
+                    appendTimestamp(msgContainer, timeString);
+                    chatBody.appendChild(msgContainer);
+                    break;
+                case "infeasible":
+                    text.className = 'infeasible-message';
+                    msgContainer.appendChild(assistant_img);
+                    msgContainer.appendChild(text);
+                    appendTimestamp(msgContainer, timeString);
                     chatBody.appendChild(msgContainer);
                     break;
                 case "info":
@@ -192,8 +234,8 @@
                     text.innerHTML = msg;
                     msgContainer.appendChild(text);
                     // hide previous debug messages
-                    for (const msg of chatDebug.children) {
-                        msg.style.display = 'none';
+                    for (const debugMsg of chatDebug.children) {
+                        debugMsg.style.display = 'none';
                     }
                     chatDebug.appendChild(msgContainer);
                     break;
@@ -216,10 +258,10 @@
 
         const inputBox = document.getElementById('inputBox');
 
-        function send_msg(msg) {
+        async function send_msg(msg) {
             if (msg.trim()) {
-                send_user_message(msg);
-                addChatMessage('user', msg);
+                const strings = await send_user_message(msg);
+                addChatMessage(strings[0], strings[1], strings[2]);
                 inputBox.value = '';
             }
         }
