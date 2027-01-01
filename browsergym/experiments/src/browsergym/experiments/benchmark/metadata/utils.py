@@ -179,19 +179,24 @@ def extract_sparse_task_dependency_graph_from_subset(
     # copy the graph
     subgraph_parents = deepcopy(parents)
     subgraph_children = deepcopy(children)
+    task_subset_set = set(task_subset)
 
     # prune the graph (node contraction)
     for task_name in parents.keys():
         # if task is not present in the target task subset, drop its node
-        if task_name not in task_subset:
+        if task_name not in task_subset_set:
             # connect node's children to node's parents
             for child in subgraph_children[task_name]:
                 subgraph_parents[child].remove(task_name)
-                subgraph_parents[child].extend(subgraph_parents[task_name])
+                for parent in subgraph_parents[task_name]:
+                    if parent not in subgraph_parents[child]:
+                        subgraph_parents[child].append(parent)
             # connect node's parents to node's children
             for parent in subgraph_parents[task_name]:
                 subgraph_children[parent].remove(task_name)
-                subgraph_children[parent].extend(subgraph_children[task_name])
+                for child in subgraph_children[task_name]:
+                    if child not in subgraph_children[parent]:
+                        subgraph_children[parent].append(child)
             # remove node
             del subgraph_parents[task_name]
             del subgraph_children[task_name]
