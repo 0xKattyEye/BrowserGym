@@ -6,7 +6,7 @@ async ([parent_bid, bid_attr_name, tags_to_mark]) => {
 
     // standard html tags
     // https://www.w3schools.com/tags/
-    const html_tags = new Set([
+    const html_tags = tags_to_mark === "standard_html" ? new Set([
         "a", "abbr", "acronym", "address", "applet", "area", "article", "aside", "audio",
         "b", "base", "basefont", "bdi", "bdo", "big", "blockquote", "body", "br", "button",
         "canvas", "caption", "center", "cite", "code", "col", "colgroup", "data", "datalist",
@@ -20,7 +20,7 @@ async ([parent_bid, bid_attr_name, tags_to_mark]) => {
         "small", "source", "span", "strike", "strong", "style", "sub", "summary", "sup",
         "svg", "table", "tbody", "td", "template", "textarea", "tfoot", "th", "thead",
         "time", "title", "tr", "track", "tt", "u", "ul", "var", "video", "wbr"
-    ]);
+    ]) : null;
     const set_of_marks_tags = new Set([
         "input", "textarea", "select", "button", "a", "iframe", "video", "li", "td", "option"
     ]);
@@ -36,15 +36,22 @@ async ([parent_bid, bid_attr_name, tags_to_mark]) => {
     // the intersection observer will set the visibility ratio of elements entering / exiting the viewport
     // a set is used to keep track of not-yet-visited elements
     let elems_to_be_visited = new Set();
+    let on_all_visited = null;
     let intersection_observer = new IntersectionObserver(
         entries => {
-          entries.forEach(entry => {
-            let elem = entry.target;
-            elem.setAttribute('browsergym_visibility_ratio', Math.round(entry.intersectionRatio * 100) / 100);
-            if (elems_to_be_visited.has(elem)) {
-                elems_to_be_visited.delete(elem);
+            for (let idx = 0; idx < entries.length; idx++) {
+                const entry = entries[idx];
+                const elem = entry.target;
+                elem.setAttribute('browsergym_visibility_ratio', Math.round(entry.intersectionRatio * 100) / 100);
+                if (elems_to_be_visited.has(elem)) {
+                    elems_to_be_visited.delete(elem);
+                }
             }
-          })
+            if (elems_to_be_visited.size === 0 && on_all_visited !== null) {
+                const resolve_fn = on_all_visited;
+                on_all_visited = null;
+                resolve_fn();
+            }
         },
         {
             threshold: [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0]
@@ -52,23 +59,26 @@ async ([parent_bid, bid_attr_name, tags_to_mark]) => {
     )
 
     let all_bids = new Set();
+    let som_buttons = new Set();
+    let marked_elems = new Set();
 
     // get all DOM elements in the current frame (does not include elements in shadowDOMs)
-    let elements = Array.from(document.querySelectorAll('*'));
-    let som_buttons = [];
-    i = 0;
-    while (i < elements.length) {
-        const elem = elements[i];
-        // add shadowDOM elements to the elements array, in such a way that order is preserved
-        // TODO: do we really need the order preserved?
-        if (elem.shadowRoot !== null) {
-            elements = new Array(
-                ...Array.prototype.slice.call(elements, 0, i + 1),
-                ...Array.from(elem.shadowRoot.querySelectorAll("*")),
-                ...Array.prototype.slice.call(elements, i + 1)
-            );
+    // traverse in pre-order DFS using an explicit stack to splice shadowDOM children in O(N)
+    const root_elems = document.querySelectorAll('*');
+    const stack = new Array(root_elems.length);
+    for (let j = root_elems.length - 1, k = 0; j >= 0; j--, k++) {
+        stack[k] = root_elems[j];
+    }
+
+    while (stack.length > 0) {
+        const elem = stack.pop();
+        // add shadowDOM elements in pre-order (preserving exact traversal order without O(N) copies)
+        if (elem.shadowRoot !== null && elem.shadowRoot !== undefined) {
+            const shadow_elems = elem.shadowRoot.querySelectorAll("*");
+            for (let j = shadow_elems.length - 1; j >= 0; j--) {
+                stack.push(shadow_elems[j]);
+            }
         }
-        i++;
         // decide if the current element should be marked or not
         switch (tags_to_mark) {
             // mark all elements
@@ -85,6 +95,7 @@ async ([parent_bid, bid_attr_name, tags_to_mark]) => {
             default:
                 throw new Error(`Invalid value for parameter \"tags_to_mark\": ${JSON.stringify(tags_to_mark)}`);
         }
+        const tag = elem.tagName ? elem.tagName.toLowerCase() : "";
         // Processing element
         // register intersection callback on element, and keep track of element for waiting later
         elem.setAttribute('browsergym_visibility_ratio', 0);
@@ -107,12 +118,13 @@ async ([parent_bid, bid_attr_name, tags_to_mark]) => {
         // https://playwright.dev/docs/locators#locate-by-test-id
         // recover the element id if it has one already, else compute a new element id
         let elem_global_bid = null;
-        if (elem.hasAttribute(bid_attr_name)) {
+        const existing_bid = elem.getAttribute(bid_attr_name);
+        if (existing_bid !== null) {
             // throw an error if the attribute is already set while this is the first visit of the page
             if (browsergym_first_visit) {
                 throw new Error(`Attribute ${bid_attr_name} already used in element ${elem.outerHTML}`);
             }
-            elem_global_bid = elem.getAttribute(bid_attr_name);
+            elem_global_bid = existing_bid;
             // if the bid has already been encountered, then this is a duplicate and a new bid should be set
             if (all_bids.has(elem_global_bid)) {
                 console.log(`BrowserGym: duplicate bid ${elem_global_bid} detected, generating a new one`);
@@ -122,7 +134,7 @@ async ([parent_bid, bid_attr_name, tags_to_mark]) => {
         if (elem_global_bid === null) {
             let elem_local_id = null;
             // iFrames get alphabetical ids: 'a', 'b', ..., 'z', 'aA', 'aB' etc.
-            if (['iframe', 'frame'].includes(elem.tagName.toLowerCase())) {
+            if (tag === "iframe" || tag === "frame") {
                 elem_local_id = `${window.browsergym_frame_id_generator.next()}`;
             }
             // other elements get numerical ids: '0', '1', '2', ...
@@ -148,30 +160,65 @@ async ([parent_bid, bid_attr_name, tags_to_mark]) => {
         // set-of-marks flag (He et al. 2024)
         // https://github.com/MinorJerry/WebVoyager/blob/main/utils.py
         elem.setAttribute("browsergym_set_of_marks", "0");
-        // click at center activates self or a child
-        if (["self", "child"].includes(whoCapturesCenterClick(elem))) {
-            // has valid tag name, or has click event, or triggers a pointer cursor
-            if (set_of_marks_tags.has(elem.tagName.toLowerCase()) || (elem.onclick != null) || (window.getComputedStyle(elem).cursor == "pointer")) {
-                let rect = elem.getBoundingClientRect();
-                let area = (rect.right - rect.left) * (rect.bottom - rect.top);
-                // area is large enough
-                if (area >= 20) {
-                    // is not a child of a button (role, type, tag) set to be marked
-                    if (som_buttons.every(button => !button.contains(elem))) {
+        // check cheap candidate and area predicates before hit-testing center click
+        if (set_of_marks_tags.has(tag) || (elem.onclick != null) || (window.getComputedStyle(elem).cursor == "pointer")) {
+            const rect = elem.getBoundingClientRect();
+            const area = (rect.right - rect.left) * (rect.bottom - rect.top);
+            // area is large enough and click at center activates self or a child
+            if (area >= 20) {
+                const capture = whoCapturesCenterClick(elem, rect);
+                if (capture === "self" || capture === "child") {
+                    // single O(depth) ancestor walk replaces O(B) som_buttons.contains scans + DOM getAttribute walks
+                    const parent = elem.parentElement;
+                    let inside_som_button = false;
+                    let marked_ancestors = null;
+                    if (som_buttons.size > 0 || marked_elems.size > 0) {
+                        let cur = parent;
+                        while (cur !== null) {
+                            if (som_buttons.size > 0 && som_buttons.has(cur)) {
+                                inside_som_button = true;
+                                break;
+                            }
+                            if (marked_elems.size > 0 && marked_elems.has(cur)) {
+                                if (marked_ancestors === null) {
+                                    marked_ancestors = [cur];
+                                } else {
+                                    marked_ancestors.push(cur);
+                                }
+                            }
+                            cur = cur.parentElement;
+                        }
+                    }
+                    if (!inside_som_button) {
                         // is not the sole child of span that has a role and is set to be marked
-                        let parent = elem.parentElement;
-                        if (!(parent && parent.tagName.toLowerCase() == "span" && parent.children.length === 1 && parent.getAttribute("role") && parent.getAttribute("browsergym_set_of_marks") === "1")) {
+                        const blocked_by_span = (
+                            parent !== null &&
+                            marked_ancestors !== null &&
+                            marked_ancestors[0] === parent &&
+                            parent.tagName &&
+                            parent.tagName.toLowerCase() === "span" &&
+                            parent.children.length === 1 &&
+                            Boolean(parent.getAttribute("role"))
+                        );
+                        if (!blocked_by_span) {
                             // all checks have passed, flag the element for inclusion in set-of-marks
                             elem.setAttribute("browsergym_set_of_marks", "1");
-                            if (elem.matches('button, a, input[type="button"], div[role="button"]')) {
-                                som_buttons.push(elem)
+                            marked_elems.add(elem);
+                            if (
+                                tag === "button" ||
+                                tag === "a" ||
+                                ((tag === "input" || tag === "div") &&
+                                    elem.matches('button, a, input[type="button"], div[role="button"]'))
+                            ) {
+                                som_buttons.add(elem);
                             }
                             // lastly, remove the set-of-marks flag from all parents, if any
-                            while (parent) {
-                                if (parent.getAttribute("browsergym_set_of_marks") === "1") {
-                                    parent.setAttribute("browsergym_set_of_marks", "0")
+                            if (marked_ancestors !== null) {
+                                for (let m = 0; m < marked_ancestors.length; m++) {
+                                    const anc = marked_ancestors[m];
+                                    anc.setAttribute("browsergym_set_of_marks", "0");
+                                    marked_elems.delete(anc);
                                 }
-                                parent = parent.parentElement;
                             }
                         }
                     }
@@ -180,14 +227,25 @@ async ([parent_bid, bid_attr_name, tags_to_mark]) => {
         }
     }
 
-    warning_msgs = new Array();
+    const warning_msgs = [];
 
     // wait for all elements to be visited for visibility
-    let visibility_marking_timeout = 1000;  // ms
-    try {
-        await until(() => elems_to_be_visited.size == 0, visibility_marking_timeout);
-    } catch {
-        warning_msgs.push(`Frame marking: not all elements have been visited by the intersection_observer after ${visibility_marking_timeout} ms`);
+    const visibility_marking_timeout = 1000;  // ms
+    if (elems_to_be_visited.size > 0) {
+        try {
+            await new Promise((resolve, reject) => {
+                const timer = setTimeout(() => {
+                    on_all_visited = null;
+                    reject();
+                }, visibility_marking_timeout);
+                on_all_visited = () => {
+                    clearTimeout(timer);
+                    resolve();
+                };
+            });
+        } catch {
+            warning_msgs.push(`Frame marking: not all elements have been visited by the intersection_observer after ${visibility_marking_timeout} ms`);
+        }
     }
     // disconnect intersection observer
     intersection_observer.disconnect();
@@ -195,29 +253,10 @@ async ([parent_bid, bid_attr_name, tags_to_mark]) => {
     return warning_msgs;
 }
 
-async function until(f, timeout, interval=40) {
-    return new Promise((resolve, reject) => {
-        const start_time = Date.now();
-        // immediate check
-        if (f()) {
-            resolve();
-        }
-        // loop check
-        const wait = setInterval(() => {
-            if (f()) {
-                clearInterval(wait);
-                resolve();
-            } else if (Date.now() - start_time > timeout) {
-                clearInterval(wait);
-                reject();
-            }
-        }, interval);
-    });
-}
-
-
-function whoCapturesCenterClick(element){
-    var rect = element.getBoundingClientRect();
+function whoCapturesCenterClick(element, rect){
+    if (rect === undefined) {
+        rect = element.getBoundingClientRect();
+    }
     var x = (rect.left + rect.right) / 2 ;
     var y = (rect.top + rect.bottom) / 2 ;
     var element_at_center = elementFromPoint(x, y); // return the element in the foreground at position (x,y)
@@ -233,12 +272,13 @@ function whoCapturesCenterClick(element){
 }
 
 function push_bid_to_attribute(bid, elem, attr){
-    let original_content = "";
-    if (elem.hasAttribute(attr)) {
-        original_content = elem.getAttribute(attr);
+    const original_content = elem.getAttribute(attr);
+    const prefix = `browsergym_id_${bid} `;
+    if (original_content !== null) {
+        elem.setAttribute(attr, prefix + original_content);
+    } else {
+        elem.setAttribute(attr, prefix);
     }
-    let new_content = `browsergym_id_${bid} ${original_content}`
-    elem.setAttribute(attr, new_content);
 }
 
 function elementFromPoint(x, y) {
