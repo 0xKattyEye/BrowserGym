@@ -46,6 +46,8 @@ def flatten_dom_to_str(
     hide_all_bids: bool = False,
 ) -> str:
     """Formats a DOM snapshot into a string text"""
+    if hide_bid_if_invisible and extra_properties is None:
+        raise ValueError("extra_properties argument required")
 
     def to_string(idx):
         if idx == -1:
@@ -143,10 +145,7 @@ def flatten_dom_to_str(
                 if not (
                     hide_all_bids
                     or bid is None
-                    or (
-                        hide_bid_if_invisible
-                        and extra_properties.get(bid, {}).get("visibility", 0) < 0.5
-                    )
+                    or (hide_bid_if_invisible and _is_bid_invisible(bid, extra_properties))
                 ):
                     attributes.insert(0, f'bid="{bid}"')
 
@@ -164,7 +163,8 @@ def flatten_dom_to_str(
                 sub_document_idx = nodes["contentDocumentIndex"]["value"][
                     nodes["contentDocumentIndex"]["index"].index(node_idx)
                 ]
-                html += parse_document(document_idx=sub_document_idx)
+                if sub_document_idx != -1:
+                    html += parse_document(document_idx=sub_document_idx)
 
             # recursively print children nodes if any
             for child_idx in node_children[node_idx]:
@@ -194,6 +194,11 @@ def _get_coord_str(coord, decimals):
     coord_format = f".{decimals}f"
     coord_str = ",".join([f"{c:{coord_format}}" for c in coord])
     return f"({coord_str})"
+
+
+def _is_bid_invisible(bid: str, extra_properties: dict) -> bool:
+    visibility = extra_properties.get(bid, {}).get("visibility")
+    return visibility is None or visibility < 0.5
 
 
 def _process_bid(
@@ -256,7 +261,7 @@ def _process_bid(
             node_bbox = extra_properties[bid]["bbox"]
             node_is_clickable = extra_properties[bid]["clickable"]
             node_in_som = extra_properties[bid]["set_of_marks"]
-            node_is_visible = node_vis >= 0.5
+            node_is_visible = node_vis is not None and node_vis >= 0.5
             # skip non-visible nodes (if requested)
             if filter_visible_only and not node_is_visible:
                 skip_element = True
@@ -302,6 +307,8 @@ def flatten_axtree_to_str(
     hide_all_bids: bool = False,
 ) -> str:
     """Formats the accessibility tree into a string text"""
+    if hide_bid_if_invisible and extra_properties is None:
+        raise ValueError("extra_properties argument required")
     node_id_to_idx = {}
     for idx, node in enumerate(AX_tree["nodes"]):
         node_id_to_idx[node["nodeId"]] = idx
@@ -392,10 +399,7 @@ def flatten_axtree_to_str(
                 if not (
                     hide_all_bids
                     or bid is None
-                    or (
-                        hide_bid_if_invisible
-                        and extra_properties.get(bid, {}).get("visibility", 0) < 0.5
-                    )
+                    or (hide_bid_if_invisible and _is_bid_invisible(bid, extra_properties))
                 ):
                     node_str = f"[{bid}] " + node_str
 
