@@ -28,22 +28,11 @@ class WebArenaVerifiedTask(GenericWebArenaTask):
     - expected_ui_state
     """
 
-    def __init__(
+    def _load_task_configs(
         self,
-        seed: int,
         task_id: Optional[int] = None,
         intent_template_id: Optional[int] = None,
-        with_na_hint: bool = False,
-        with_homepage_hint: bool = False,
-    ):
-        super().__init__(
-            seed=seed,
-            task_id=task_id,
-            intent_template_id=intent_template_id,
-            with_na_hint=with_na_hint,
-            with_homepage_hint=with_homepage_hint,
-        )
-
+    ) -> list[dict]:
         # Load the webarena_verified.json file
         all_configs_str = (
             importlib.resources.files("webarena_verified")
@@ -84,7 +73,7 @@ class WebArenaVerifiedTask(GenericWebArenaTask):
             # keep all task configs
             task_configs = all_configs
 
-        self.task_configs = task_configs
+        return task_configs
 
     def setup(self, page: playwright.sync_api.Page) -> tuple[str, dict]:
         # pick a task at random

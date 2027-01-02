@@ -49,6 +49,15 @@ class GenericWebArenaTask(AbstractBrowserTask):
                 f"One and only one of 'task_id' and 'intent_template_id' must be provided (task_id={task_id}, intent_template_id={intent_template_id})."
             )
 
+        self.task_configs = self._load_task_configs(
+            task_id=task_id, intent_template_id=intent_template_id
+        )
+
+    def _load_task_configs(
+        self,
+        task_id: Optional[int] = None,
+        intent_template_id: Optional[int] = None,
+    ) -> list[dict]:
         # read the list of all webarena task configs
         import webarena
 
@@ -81,11 +90,9 @@ class GenericWebArenaTask(AbstractBrowserTask):
         elif task_id is not None:
             task_configs = [conf for conf in all_configs if conf["task_id"] == task_id]
             if not task_configs:
-                raise ValueError(
-                    f"Could not find any task config with task_id={intent_template_id}."
-                )
+                raise ValueError(f"Could not find any task config with task_id={task_id}.")
 
-        self.task_configs = task_configs
+        return task_configs
 
     def setup(self, page: playwright.sync_api.Page) -> tuple[str, dict]:
         # import webarena on instanciation

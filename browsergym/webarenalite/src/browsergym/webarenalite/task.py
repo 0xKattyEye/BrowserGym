@@ -19,22 +19,11 @@ class WebArenaLiteTask(GenericWebArenaTask):
 
     """
 
-    def __init__(
+    def _load_task_configs(
         self,
-        seed: int,
         task_id: Optional[int] = None,
         intent_template_id: Optional[int] = None,
-        with_na_hint: bool = False,
-        with_homepage_hint: bool = False,
-    ):
-        super().__init__(
-            seed=seed,
-            task_id=task_id,
-            intent_template_id=intent_template_id,
-            with_na_hint=with_na_hint,
-            with_homepage_hint=with_homepage_hint,
-        )
-
+    ) -> list[dict]:
         all_configs_str = (
             importlib.resources.files("browsergym.webarenalite")
             .joinpath("test_webarena_lite.raw.json")
@@ -70,7 +59,7 @@ class WebArenaLiteTask(GenericWebArenaTask):
             if not task_configs:
                 raise ValueError(f"Could not find any task config with old_task_id={task_id}.")
 
-        self.task_configs = task_configs
+        return task_configs
 
     def setup(self, page: playwright.sync_api.Page) -> tuple[str, dict]:
         # Using the custom evaluator for WebArena Lite
