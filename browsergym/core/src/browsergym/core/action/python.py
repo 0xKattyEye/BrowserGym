@@ -2,6 +2,8 @@ import re
 
 from .base import AbstractActionSet
 
+_CODE_FENCE_RE = re.compile(r"^```(?:python)?[ \t]*\r?\n(?P<code>[\s\S]*?)```", re.MULTILINE)
+
 
 class PythonActionSet(AbstractActionSet):
     def describe(self, with_long_description: bool = True, with_examples: bool = True):
@@ -98,16 +100,15 @@ frame.get_by_test_id("ba3").click()
             Executable playwright code that performs the action in a browsergym environment.
         """
 
-        python_code = ""
+        # Fast path when no markdown code fence is present
+        if "```" not in action:
+            return action
 
         # extract markdown-style code snippets if detected
         # (the fence may come after some explanation text, and may use Windows line endings)
-        pattern = re.compile(r"^```(?:python)?[ \t]*\r?\n(?P<code>[\s\S]*?)```", re.MULTILINE)
-        if pattern.search(action):
-            python_code += "\n".join([match.group("code") for match in pattern.finditer(action)])
-        # otherwise just use the code action as is
-        else:
-            python_code += action
+        matches = [match.group("code") for match in _CODE_FENCE_RE.finditer(action)]
+        if matches:
+            return "\n".join(matches)
 
-        # return the produced playwright code
-        return python_code
+        # otherwise just use the code action as is
+        return action

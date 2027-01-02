@@ -4,7 +4,8 @@ import typing
 from dataclasses import dataclass
 
 from . import utils
-from .base import AbstractActionSet
+from ._fast_parser import parse_highlevel_actions
+from .base import AbstractActionSet, _register_compiled_prelude
 from .functions import (  # check,; uncheck,
     clear,
     click,
@@ -40,7 +41,7 @@ from .functions import (  # check,; uncheck,
     tab_focus,
     upload_file,
 )
-from .parsers import action_docstring_parser, highlevel_action_parser
+from .parsers import action_docstring_parser, highlevel_action_parser  # noqa: F401
 
 ACTION_SUBSETS = {
     "chat": [send_msg_to_user],
@@ -524,39 +525,32 @@ Only a single action can be provided at once."""
         Returns:
             Executable python code that performs the action in a browsergym environment.
         """
-        highlevel_code = action
-
-        # do the actual parsing and convert each high-level action to
-        # the corresponding python function call
-        if self.strict:
-            function_calls = highlevel_action_parser.parse_string(highlevel_code, parse_all=True)
-            function_calls = function_calls.as_list()
-        else:
-            function_calls = highlevel_action_parser.search_string(
-                highlevel_code
-            )  # allow for multiple matches, skip anything in-between
-            function_calls = sum(function_calls.as_list(), [])  # unpack multiple matches
+        function_calls = parse_highlevel_actions(action, strict=self.strict)
 
         if not function_calls:
             raise ValueError("Received an empty action.")
         elif len(function_calls) > 1 and not self.multiaction:
             raise ValueError("Received a multi-action, only single-actions are allowed.")
 
-        python_code = ""
-
-        # function definitions
-        python_code += self.python_includes
-
-        # function calls
+        action_set = self.action_set
+        call_lines: list[str] = []
         for function_name, function_args in function_calls:
-            if function_name not in self.action_set:
+            if function_name not in action_set:
                 raise NameError(f"Invalid action type '{function_name}'.")
-            python_code += (
-                function_name + "(" + ", ".join([repr(arg) for arg in function_args]) + ")\n"
-            )
+            if not function_args:
+                call_lines.append(f"{function_name}()\n")
+            elif len(function_args) == 1:
+                call_lines.append(f"{function_name}({function_args[0]!r})\n")
+            else:
+                call_lines.append(f"{function_name}({', '.join(map(repr, function_args))})\n")
 
-        # return the constructed python code
-        return python_code
+        includes = self.python_includes
+        compiled_src = getattr(self, "_compiled_includes_src", None)
+        if compiled_src is not includes:
+            _register_compiled_prelude(includes)
+            self._compiled_includes_src = includes
+
+        return includes + "".join(call_lines)
 
     def to_tool_description(self, api="openai", add_examples=True) -> list[dict]:
         """

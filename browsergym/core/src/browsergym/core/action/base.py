@@ -1,9 +1,39 @@
 from abc import ABC, abstractmethod
+from types import CodeType
 from typing import Any
 
 import playwright.sync_api
 
 from . import get_global_demo_mode
+
+# Prefix-indexed table of precompiled static action-set preludes registered by
+# HighLevelActionSet.to_python_code(). Bounded to prevent unbounded growth when
+# many ephemeral custom action sets are constructed.
+_PRELUDE_KEY_LEN = 128
+_MAX_REGISTERED_PRELUDES = 64
+_COMPILED_PRELUDES: dict[str, list[tuple[str, CodeType]]] = {}
+_REGISTERED_PRELUDE_COUNT = 0
+
+
+def _register_compiled_prelude(prefix: str) -> None:
+    """Register a precompiled static Python prelude for split execution."""
+    global _REGISTERED_PRELUDE_COUNT
+    if len(prefix) < _PRELUDE_KEY_LEN:
+        return
+    key = prefix[:_PRELUDE_KEY_LEN]
+    bucket = _COMPILED_PRELUDES.get(key)
+    if bucket is not None:
+        for existing_prefix, _ in bucket:
+            if existing_prefix == prefix:
+                return
+    if _REGISTERED_PRELUDE_COUNT >= _MAX_REGISTERED_PRELUDES:
+        return
+    compiled = compile(prefix, "<browsergym-action-includes>", "exec")
+    if bucket is None:
+        _COMPILED_PRELUDES[key] = [(prefix, compiled)]
+    else:
+        bucket.append((prefix, compiled))
+    _REGISTERED_PRELUDE_COUNT += 1
 
 
 class AbstractActionSet(ABC):
@@ -63,11 +93,20 @@ def execute_python_code(
         report_infeasible_instructions: utility function that will be made accessible to the code. It should take one text argument.
     """
 
-    globals = {
+    globals_dict = {
         "page": page,
         "send_message_to_user": send_message_to_user,
         "report_infeasible_instructions": report_infeasible_instructions,
         "DEMO_MODE": get_global_demo_mode(),
     }
 
-    exec(code, globals)
+    if len(code) > _PRELUDE_KEY_LEN and code.startswith("import playwright.sync_api\n"):
+        bucket = _COMPILED_PRELUDES.get(code[:_PRELUDE_KEY_LEN])
+        if bucket is not None:
+            for prefix, compiled_prefix in bucket:
+                if code.startswith(prefix):
+                    exec(compiled_prefix, globals_dict)
+                    exec(code[len(prefix) :], globals_dict)
+                    return
+
+    exec(code, globals_dict)
