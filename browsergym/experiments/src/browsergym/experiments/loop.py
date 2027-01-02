@@ -978,7 +978,16 @@ def _move_old_exp(exp_dir):
     """Move the old experiment directory to a new name."""
     exp_dir = Path(exp_dir)
     if exp_dir.exists():
-        exp_dir.rename(exp_dir.with_name("_" + exp_dir.name))
+        target = exp_dir.with_name("_" + exp_dir.name)
+        if target.exists() or target.is_symlink():
+            i = 1
+            while True:
+                candidate = exp_dir.with_name(f"_{exp_dir.name}_{i}")
+                if not candidate.exists() and not candidate.is_symlink():
+                    target = candidate
+                    break
+                i += 1
+        exp_dir.rename(target)
 
 
 def _get_env_name(task_name: str):
