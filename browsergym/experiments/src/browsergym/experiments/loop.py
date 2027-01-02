@@ -549,7 +549,7 @@ class ExpArgs:
         root_logger = logging.getLogger()
 
         # remove previous stream handlers
-        for handler in root_logger.handlers:
+        for handler in list(root_logger.handlers):
             if isinstance(handler, logging.StreamHandler):
                 root_logger.removeHandler(handler)
 
@@ -563,10 +563,12 @@ class ExpArgs:
         self.logging_file_handler = file_handler
 
     def _unset_logger(self):
-        root_logger = logging.getLogger()
-        root_logger.removeHandler(self.logging_file_handler)
-        # release the experiment.log file
-        self.logging_file_handler.close()
+        file_handler = getattr(self, "logging_file_handler", None)
+        if file_handler is not None:
+            root_logger = logging.getLogger()
+            root_logger.removeHandler(file_handler)
+            # release the experiment.log file
+            file_handler.close()
 
     def save_summary_info(
         self,
